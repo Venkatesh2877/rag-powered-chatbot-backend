@@ -2,6 +2,9 @@ const express = require("express");
 const router = express.Router();
 const { v4: uuidv4 } = require("uuid");
 const { redisUtils } = require("../config/redis");
+const multer = require("multer");
+const { ingestPDF } = require("../services/pdfIngest");
+const upload = multer({ dest: "uploads/" });
 
 router.get("/", (req, res) => {
   res.json({
@@ -16,12 +19,26 @@ router.get("/", (req, res) => {
   });
 });
 
-// Helper to get Redis key for a session
 function getSessionKey(sessionId) {
   return `chat:session:${sessionId}`;
 }
 
-// POST /chat - send a message, get response, store in Redis
+router.post("/ingest-pdf", upload.single("file"), async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({ error: "No file uploaded" });
+  }
+  const filePath = req.file.path;
+  console.log(filePath);
+  const result = await ingestPDF(filePath);
+  res.json(result);
+});
+
+// router.post("/query", async (req, res) => {
+//   const { message } = req.body;
+//   const answer = await queryRAG(message);
+//   res.json({ answer });
+// });
+
 router.post("/chat", async (req, res, next) => {
   try {
     let { sessionId, message } = req.body;
@@ -35,17 +52,16 @@ router.post("/chat", async (req, res, next) => {
     const sessionKey = getSessionKey(sessionId);
     let history = (await redisUtils.get(sessionKey)) || [];
     console.log(history);
-    // Add user message to history
     history.push({
       role: "user",
       content: message,
       timestamp: new Date().toISOString(),
     });
-
-    // Simulate chatbot response (replace with real model call)
+    const answer = await queryRAG(message);
+    console.log("answer", answer);
     const botResponse = {
       role: "bot",
-      content: `Echo: ${message}`,
+      content: `Echo: ${answer}`,
       timestamp: new Date().toISOString(),
     };
     history.push(botResponse);
@@ -62,7 +78,6 @@ router.post("/chat", async (req, res, next) => {
   }
 });
 
-// GET /cache/:sessionId - fetch session's chat history
 router.get("/cache/:sessionId", async (req, res, next) => {
   try {
     const { sessionId } = req.params;
@@ -82,7 +97,6 @@ router.get("/cache/:sessionId", async (req, res, next) => {
   }
 });
 
-// DELETE /cache/:sessionId - clear session's chat history
 router.delete("/history/:sessionId", async (req, res, next) => {
   try {
     const { sessionId } = req.params;
